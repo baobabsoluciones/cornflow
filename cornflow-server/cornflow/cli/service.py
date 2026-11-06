@@ -38,6 +38,7 @@ from cornflow.shared.const import (
     SERVICE_ROLE,
     PLANNER_ROLE,
     DATABRICKS_BACKEND,
+    PULSE_BACKEND,
     AIRFLOW_BACKEND,
     OID_PROVIDER_AZURE,
     OID_OTHER,
@@ -217,6 +218,14 @@ def _setup_environment_variables():
         os.environ["DATABRICKS_TOKEN_ENDPOINT"] = databricks_token_endpoint
         os.environ["DATABRICKS_EP_CLUSTERS"] = databricks_ep_clusters
         os.environ["DATABRICKS_CLIENT_ID"] = databricks_client_id
+    elif cornflow_backend == PULSE_BACKEND:
+        # Models are registered in cornflow by Pulse (register Job), so there is
+        # nothing to synchronize at startup.
+        pulse_url = os.getenv("PULSE_URL")
+        if not pulse_url:
+            sys.exit(
+                "FATAL: the Pulse backend requires the environment variable PULSE_URL"
+            )
     else:
         raise Exception("Selected backend not among valid options")
     # Cornflow app config
@@ -301,7 +310,10 @@ def _setup_environment_variables():
         base_dict["databricks_ep_clusters"] = databricks_ep_clusters
         base_dict["databricks_client_id"] = databricks_client_id
         base_dict["databricks_health_path"] = databricks_health_path
-        
+
+    elif cornflow_backend == PULSE_BACKEND:
+        base_dict["pulse_url"] = pulse_url
+
     else:
         raise Exception("Selected backend not among valid options")
 

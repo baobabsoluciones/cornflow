@@ -7,6 +7,7 @@ from cornflow.shared.const import (
     OID_OTHER,
     AIRFLOW_BACKEND,
     DATABRICKS_BACKEND,
+    PULSE_BACKEND,
     USER_ACCESS_ALL_OBJECTS_NO,
 )
 from cornflow.shared.secret_keys import (
@@ -68,6 +69,12 @@ class DefaultConfig(object):
     DATABRICKS_EP_CLUSTERS = os.getenv("DATABRICKS_EP_CLUSTERS")
     DATABRICKS_CLIENT_ID = os.getenv("DATABRICKS_CLIENT_ID")
     DATABRICKS_HEALTH_PATH = os.getenv("DATABRICKS_HEALTH_PATH", "default path")
+
+    # PULSE config
+    PULSE_URL = os.getenv("PULSE_URL")
+    # Optional shared token sent to Pulse as "Authorization: Bearer <token>"
+    PULSE_TOKEN = os.getenv("PULSE_TOKEN")
+    PULSE_TIMEOUT = int(os.getenv("PULSE_TIMEOUT", 30))
 
     # Open deployment (all dags accessible to all users)
     OPEN_DEPLOYMENT = os.getenv("OPEN_DEPLOYMENT", 1)
@@ -206,6 +213,11 @@ class TestingRateLimit(Testing):
     RATELIMIT_RECOVER = "2 per hour"
 
 
+class TestingPulse(Testing):
+    CORNFLOW_BACKEND = PULSE_BACKEND
+    PULSE_URL = os.getenv("PULSE_URL", "http://localhost:8001")
+
+
 class TestingOpenAuth(Testing):
     """
     Configuration class for testing some edge cases with Open Auth login
@@ -248,4 +260,5 @@ app_config = {
     "testing-root": TestingApplicationRoot,
     "testing-databricks": TestingDatabricks,
     "testing-ratelimit": TestingRateLimit,
+    "testing-pulse": TestingPulse,
 }
