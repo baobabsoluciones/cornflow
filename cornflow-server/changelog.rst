@@ -69,13 +69,13 @@ version 1.4.0
 
     - Account lockout
         After ``LOGIN_MAX_ATTEMPTS`` consecutive failed logins (wrong password or wrong second-factor
-        code, also a wrong ``current_password`` in a password change) the account is locked until someone unlocks it: 0 at level 1 (no lockout, as in version
-        1.3.9) and 5 at levels 2 and 3, where it must be between 1 and 10. The lock revokes the sessions
-        and the personal API keys of the user. A locked account gets 403 with
-        ``error_code: account_locked`` only when the password is correct. Platform administrators unlock
-        any account with ``PUT /user/<id>/unlock/`` and, at levels 1 and 2, client administrators unlock
-        the users without a platform role; ``cornflow users unlock -u <username>`` works at every level.
-        Service users are exempt.
+        code, also a wrong ``current_password`` in a password change) the account is locked until
+        someone unlocks it: 0 at level 1 (no lockout, as in version 1.3.9) and 5 at levels 2 and 3,
+        where it must be between 1 and 10. The lock revokes the sessions and the personal API keys of
+        the user. A locked account gets 403 with ``error_code: account_locked`` only when the password
+        is correct. Platform administrators unlock any account with ``PUT /user/<id>/unlock/`` and, at
+        levels 1 and 2, client administrators unlock the users without a platform role;
+        ``cornflow users unlock -u <username>`` works at every level. Service users are exempt.
 
     - Sessions
         Tokens carry a version checked on every request, so a password change (also your own, which
@@ -219,7 +219,9 @@ version 1.4.0
         The login and the sign-up no longer return internal exceptions to the client when the token
         can not be generated, and the decryption error of the stored secrets no longer names the secret
         key. A wrong password always gets the same generic error: the locked account message is only
-        shown to whoever gives the correct password.
+        shown to whoever gives the correct password. A login with a username that does not exist takes
+        about as long as one with a wrong password, so the response time does not reveal which
+        usernames exist.
 
     - Plugins and routes
         The core endpoints are registered under ``/cornflow/`` (a Flask blueprint) and the routes
@@ -245,7 +247,9 @@ version 1.4.0
         updates the registry and a deployment) no longer fail with 500: the duplicate is discarded.
         Saving the Airflow log of an execution no longer changes its state: ``PUT /dag/<id>/`` only
         sets the state when the request carries one or a solution, and cornflow-client sends the error
-        state together with the log.
+        state together with the log. Each run of ``solve_model_dag`` writes the solver log to a file of
+        its own, so two executions solved at the same time in the same Airflow worker no longer delete
+        each other's log.
 
     - Default passwords
         ``cornflow service init`` and the Airflow initialization script keep the default passwords of
@@ -271,7 +275,11 @@ version 1.4.0
 
     - Other changes
         The CLI connects to ``DATABASE_URL`` first, so the commands run inside the container (for
-        example ``cornflow users bi_token``) reach the same database as the server. A server UAT battery
+        example ``cornflow users bi_token``) reach the same database as the server. The SSH hosts of
+        the ``CUSTOM_SSH_*`` variables are registered without a shell, so their value can not run
+        commands, and the ``IdentityFile`` line of each host is now written to the SSH config (the
+        command that wrote it did not fill in the path). The request that fetches the OpenID Connect
+        signing keys gives up after 10 seconds instead of waiting indefinitely. A server UAT battery
         of the security controls (``test_uat_hardening_*.py``) runs at each security level. New
         dependencies: Flask-Limiter (with Redis support), pyotp and zxcvbn.
 
