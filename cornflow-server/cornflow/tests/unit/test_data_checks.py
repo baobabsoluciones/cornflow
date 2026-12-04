@@ -22,10 +22,13 @@ from flask import current_app
 
 # Import from internal modules
 from cornflow.models import ExecutionModel, InstanceModel, CaseModel
+from cornflow.shared.authentication import Auth
 from cornflow.shared.const import (
     EXEC_STATE_ERROR_START,
     EXEC_STATE_QUEUED,
     PULSE_BACKEND,
+    SERVICE_ROLE,
+    TOKEN_PURPOSE_EXECUTION,
 )
 from cornflow.tests.const import (
     INSTANCE_PATH,
@@ -371,6 +374,9 @@ class TestDataChecksPulse(CustomTestCase):
     def setUp(self):
         super().setUp()
         current_app.config["CORNFLOW_BACKEND"] = PULSE_BACKEND
+        # The execution token given to Pulse is signed for the service user
+        self.create_service_user()
+        current_app.config["CORNFLOW_SERVICE_USER"] = f"testuser{SERVICE_ROLE}"
         with open(INSTANCE_PATH) as f:
             payload = json.load(f)
         self.instance_id = self.create_new_row(INSTANCE_URL, InstanceModel, payload)
@@ -389,9 +395,24 @@ class TestDataChecksPulse(CustomTestCase):
         # Set on every data check, also when an existing execution is checked
         # (checks_and_kpis_only is only set on the executions cornflow creates for it)
         self.assertTrue(row.last_run_checks_and_kpis)
-        pulse_client.run_workflow.assert_called_once_with(
-            row.id, workflow_name=schema, checks_and_kpis_only=True, case_id=case_id
+        pulse_client.run_workflow.assert_called_once()
+        args, kwargs = pulse_client.run_workflow.call_args
+        token = kwargs.pop("execution_token")
+        self.assertEqual((row.id,), args)
+        self.assertEqual(
+            dict(workflow_name=schema, checks_and_kpis_only=True, case_id=case_id),
+            kwargs,
         )
+        # The Job gets a token of this execution, its instance and its case
+        claims = Auth().decode_token(token)
+        self.assertEqual(TOKEN_PURPOSE_EXECUTION, claims["purpose"])
+        self.assertEqual(f"testuser{SERVICE_ROLE}", claims["sub"])
+        self.assertEqual(str(row.id), claims["eid"])
+        self.assertEqual(str(row.instance_id), claims["iid"])
+        if case_id is None:
+            self.assertNotIn("cid", claims)
+        else:
+            self.assertEqual(str(case_id), claims["cid"])
 
     @patch("cornflow.endpoints.data_check.Airflow")
     @patch("cornflow.endpoints.data_check.Pulse")

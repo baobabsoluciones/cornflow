@@ -160,6 +160,8 @@ def _run_pulse_data_check(
             workflow_name=schema,
             checks_and_kpis_only=True,
             case_id=case_id,
+            # The Job reads and writes in cornflow with this token, not the service user
+            execution_token=Auth.generate_execution_token(execution, case_id=case_id),
         )
     except PulseError as err:
         error = f"{name} responded with an error: {err}"

@@ -75,6 +75,11 @@ class DefaultConfig(object):
     # Optional shared token sent to Pulse as "Authorization: Bearer <token>"
     PULSE_TOKEN = os.getenv("PULSE_TOKEN")
     PULSE_TIMEOUT = int(os.getenv("PULSE_TIMEOUT", 30))
+    # Lifetime of the execution token given to Pulse for the job of each launch
+    # (it must cover the wait for a node plus the run of the job)
+    EXECUTION_TOKEN_DURATION_HOURS = float(
+        os.getenv("EXECUTION_TOKEN_DURATION_HOURS", 24)
+    )
 
     # Open deployment (all dags accessible to all users)
     OPEN_DEPLOYMENT = os.getenv("OPEN_DEPLOYMENT", 1)

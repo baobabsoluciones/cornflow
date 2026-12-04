@@ -137,6 +137,16 @@ class OrchestratorMixin(BaseMetaResource):
         self._init_orch()
         return self._orch_const
 
+    def run_workflow_kwargs(self, execution):
+        """
+        Extra arguments of run_workflow for the orchestrator: Pulse gets the
+        execution token of the launch, so its Job does not need the service
+        user's password.
+        """
+        if self.orch_type == PULSE_BACKEND:
+            return dict(execution_token=Auth.generate_execution_token(execution))
+        return {}
+
 
 class ExecutionEndpoint(OrchestratorMixin):
     """
@@ -346,7 +356,11 @@ class ExecutionEndpoint(OrchestratorMixin):
                 )
 
         try:
-            response = self.orch_client.run_workflow(execution.id, workflow_name=schema)
+            response = self.orch_client.run_workflow(
+                execution.id,
+                workflow_name=schema,
+                **self.run_workflow_kwargs(execution),
+            )
         except self.orch_error as err:
             error = self.orch_const["name"] + " responded with an error: {}".format(err)
             current_app.logger.error(error)
@@ -469,7 +483,11 @@ class ExecutionRelaunchEndpoint(OrchestratorMixin):
                 )
         # TODO: Consider adding similar checks for databricks
         try:
-            response = self.orch_client.run_workflow(execution.id, workflow_name=schema)
+            response = self.orch_client.run_workflow(
+                execution.id,
+                workflow_name=schema,
+                **self.run_workflow_kwargs(execution),
+            )
         except self.orch_error as err:
             error = self.orch_const["name"] + " responded with an error: {}".format(err)
             current_app.logger.error(error)

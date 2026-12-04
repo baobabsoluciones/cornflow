@@ -36,7 +36,9 @@ from cornflow.shared.const import (
     PWD_CHANGE_REASON_EXPIRED,
     PWD_CHANGE_REASON_FLAGGED,
     PWD_ROTATION_ALLOWED_ENDPOINTS,
+    EXECUTION_TOKEN_RESOURCE_CLAIMS,
     TOKEN_PURPOSE_ALLOWED_ENDPOINTS,
+    TOKEN_PURPOSE_EXECUTION,
     TOKEN_PURPOSE_MFA_SETUP,
     TOKEN_PURPOSE_PWD_RESET,
     TOKEN_TYPE_ACCESS,
@@ -91,6 +93,8 @@ class Auth:
             Auth._check_api_key_scope(user, payload)
         elif purpose is not None:
             Auth._check_purpose_token_access(purpose, user)
+            if purpose == TOKEN_PURPOSE_EXECUTION:
+                Auth._check_execution_token_resource(user, payload)
         else:
             Auth._check_password_rotation(user)
         # Expose the token type so endpoints can require a full session for
@@ -201,6 +205,35 @@ class Auth:
             payload={"error_code": "purpose_token"},
             log_txt=f"Error while user {user.id} tries to access endpoint "
             f"{endpoint} with a temporary token with purpose {purpose}.",
+        )
+
+    @staticmethod
+    def _check_execution_token_resource(user, payload):
+        """
+        An execution token is only valid for the resources of its execution:
+        the id in the url of the request ("idx") must be the one of the token
+        claim mapped to the endpoint (the execution, its instance or the case
+        of a case data check). Any other id, or a claim the token does not
+        carry, is refused.
+
+        :param user: the user the token belongs to (the service user)
+        :param dict payload: the decoded token payload
+        """
+        endpoint = logical_endpoint_name(request.endpoint)
+        claim = EXECUTION_TOKEN_RESOURCE_CLAIMS.get(endpoint)
+        expected = payload.get(claim) if claim else None
+        requested = (request.view_args or {}).get("idx")
+        if expected is not None and requested is not None:
+            if str(requested) == str(expected):
+                return
+        raise InvalidCredentials(
+            "The provided token can only be used for its intended "
+            "purpose and has no access to this endpoint",
+            status_code=403,
+            payload={"error_code": "purpose_token"},
+            log_txt=f"Error while user {user.id} tries to access resource "
+            f"{requested} of endpoint {endpoint} with the execution token of "
+            f"execution {payload.get('eid')}.",
         )
 
     @staticmethod
@@ -390,6 +423,54 @@ class Auth:
                 minutes=purpose_durations.get(purpose, 10)
             )
 
+        return jwt.encode(
+            payload, current_app.config["SECRET_TOKEN_KEY"], algorithm="HS256"
+        )
+
+    @staticmethod
+    def generate_execution_token(execution, case_id=None) -> Optional[str]:
+        """
+        Generates the token the orchestrator (Pulse) gives to the job that runs
+        an execution, instead of the service user's password.
+
+        It is signed for the service user (CORNFLOW_SERVICE_USER), whose role
+        the job's endpoints require, and carries the "execution" purpose and the
+        ids of the execution (eid), its instance (iid) and, for a case data
+        check, the case (cid): it is only accepted on the endpoints the job
+        uses and only for those ids. It expires after
+        EXECUTION_TOKEN_DURATION_HOURS, and like any token of the service user
+        it is revoked by a change of its password.
+
+        :param execution: the :class:`ExecutionModel` to launch
+        :param case_id: the case whose checks the job writes, if any
+        :return: the token, or None when the service user does not exist (the
+          orchestrator then uses its own credentials, as before)
+        :rtype: str or None
+        """
+        username = current_app.config.get("CORNFLOW_SERVICE_USER")
+        user = UserModel.get_one_user_by_username(username) if username else None
+        if user is None:
+            current_app.logger.warning(
+                f"No execution token for execution {execution.id}: the service "
+                f"user {username} does not exist"
+            )
+            return None
+        now = datetime.now(timezone.utc)
+        payload = {
+            "exp": now
+            + timedelta(
+                hours=float(current_app.config["EXECUTION_TOKEN_DURATION_HOURS"])
+            ),
+            "iat": now,
+            "sub": user.username,
+            "iss": INTERNAL_TOKEN_ISSUER,
+            "tv": user.token_version or 0,
+            "purpose": TOKEN_PURPOSE_EXECUTION,
+            "eid": str(execution.id),
+            "iid": str(execution.instance_id),
+        }
+        if case_id is not None:
+            payload["cid"] = str(case_id)
         return jwt.encode(
             payload, current_app.config["SECRET_TOKEN_KEY"], algorithm="HS256"
         )

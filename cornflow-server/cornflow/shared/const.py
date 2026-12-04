@@ -78,13 +78,37 @@ EMAIL_PATTERN = r"\b[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"
 # - mfa_setup: issued during login when a user still has to enroll in
 #   two-factor authentication
 # - pwd_reset: carried inside the password reset link sent by email
+# - execution: issued to the orchestrator (Pulse) when an execution is
+#   launched, so the job that runs it reads its data and writes its results
+#   without the service user's password. It is signed for the service user and
+#   only valid for the resources of that execution (see
+#   EXECUTION_TOKEN_RESOURCE_CLAIMS).
 TOKEN_PURPOSE_MFA_SETUP = "mfa_setup"
 TOKEN_PURPOSE_PWD_RESET = "pwd_reset"
+TOKEN_PURPOSE_EXECUTION = "execution"
 
 # Endpoint names (as registered on the api) each purpose token can access
 TOKEN_PURPOSE_ALLOWED_ENDPOINTS = {
     TOKEN_PURPOSE_MFA_SETUP: ["mfa-setup", "mfa-verify"],
     TOKEN_PURPOSE_PWD_RESET: ["reset-password"],
+    TOKEN_PURPOSE_EXECUTION: [
+        "dag",
+        "execution-status",
+        "execution-files",
+        "dag-instance",
+        "dag-case",
+    ],
+}
+
+# Execution token: the claim that holds the id each endpoint receives in its
+# url ("idx"). A request whose idx is not the one of the token is refused.
+# - eid: the execution; iid: its instance; cid: the case of a case data check
+EXECUTION_TOKEN_RESOURCE_CLAIMS = {
+    "dag": "eid",
+    "execution-status": "eid",
+    "execution-files": "eid",
+    "dag-instance": "iid",
+    "dag-case": "cid",
 }
 
 # Personal API key: a long-lived bearer token, alternative to the session

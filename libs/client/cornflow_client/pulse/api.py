@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 
 # Seconds to wait for Pulse before giving up on a request
 DEFAULT_TIMEOUT = 30
+# Header of the launch request that carries the execution token for the Job
+EXECUTION_TOKEN_HEADER = "X-Cornflow-Execution-Token"
 
 
 class Pulse:
@@ -90,6 +92,7 @@ class Pulse:
         checks_only=None,
         checks_and_kpis_only=False,
         case_id=None,
+        execution_token=None,
     ):
         """
         Launches an execution in Pulse (creates its Kubernetes Job).
@@ -100,6 +103,10 @@ class Pulse:
         :param bool checks_only: deprecated, use checks_and_kpis_only
         :param bool checks_and_kpis_only: only compute checks and kpis, do not solve
         :param case_id: case whose checks and kpis are computed
+        :param str execution_token: token of this execution for the Job, which
+          then reads and writes in cornflow without the service user's password.
+          Sent in a header (EXECUTION_TOKEN_HEADER), which a Pulse that does
+          not know it ignores.
         """
         if checks_only is not None:
             warnings.warn(
@@ -116,8 +123,15 @@ class Pulse:
             checks_and_kpis_only=checks_and_kpis_only,
             case_id=case_id,
         )
+        headers = {}
+        if execution_token:
+            headers[EXECUTION_TOKEN_HEADER] = execution_token
         return self.request_headers_auth(
-            method="POST", url=f"{self.url}/pulse/instances", json=payload, status=201
+            method="POST",
+            url=f"{self.url}/pulse/instances",
+            json=payload,
+            headers=headers,
+            status=201,
         )
 
     def get_run_status(self, schema, run_id, **kwargs):
