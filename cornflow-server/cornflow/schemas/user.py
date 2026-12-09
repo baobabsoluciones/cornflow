@@ -117,6 +117,21 @@ class ApiKeyResponse(Schema):
     scope = fields.Str()
 
 
+class ApiKeyStatusResponse(Schema):
+    """
+    Status of the personal API key, never the key itself. ``active`` is false
+    when there is no key or it expired (its dates are then still given).
+    ``grace_until`` is set while the key it replaced is still accepted.
+    """
+
+    active = fields.Bool(required=True)
+    scope = fields.Str(allow_none=True)
+    issued_at = fields.DateTime(allow_none=True)
+    expires_at = fields.DateTime(allow_none=True)
+    days_left = fields.Int(allow_none=True)
+    grace_until = fields.DateTime(allow_none=True)
+
+
 class LoginOpenAuthRequest(Schema):
     """
     Schema for the login request with OpenID authentication
