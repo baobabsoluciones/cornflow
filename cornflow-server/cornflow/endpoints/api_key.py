@@ -4,6 +4,8 @@ token (an alternative to the session JWT) meant for automation. It is minted
 behind full authentication (a valid session, plus a fresh TOTP step-up when
 the user has MFA enabled) and only ever a single key is active per user:
 generating a new one revokes the previous one. The key is shown only once.
+Its status (active, scope, issue and expiry dates, rotation grace) can be read
+back, never the key itself.
 
 Generation is available:
 - from the web client / API, on a full session (this endpoint),
@@ -20,7 +22,11 @@ from flask_apispec import doc, marshal_with, use_kwargs
 
 from cornflow.endpoints.meta_resource import BaseMetaResource
 from cornflow.models import UserModel
-from cornflow.schemas.user import ApiKeyRequest, ApiKeyResponse
+from cornflow.schemas.user import (
+    ApiKeyRequest,
+    ApiKeyResponse,
+    ApiKeyStatusResponse,
+)
 from cornflow.shared.audit import audit
 from cornflow.shared.secret_keys import (
     api_key_random_key_warning,
@@ -41,8 +47,8 @@ from cornflow.shared.exceptions import (
 
 class UserApiKeyEndpoint(BaseMetaResource):
     """
-    Endpoint to generate (POST) or revoke (DELETE) the personal API key of
-    the authenticated user.
+    Endpoint to read the status of (GET), generate (POST) or revoke (DELETE)
+    the personal API key of the authenticated user.
     """
 
     ROLES_WITH_ACCESS = ALL_DEFAULT_ROLES
@@ -71,6 +77,43 @@ class UserApiKeyEndpoint(BaseMetaResource):
                 log_txt="Error while a user tries to manage an API key using "
                 "an API key.",
             )
+
+    @doc(description="Status of the personal API key", tags=["Users"])
+    @authenticate(auth_class=Auth())
+    @marshal_with(ApiKeyStatusResponse)
+    def get(self):
+        """
+        API (GET) method to read the status of the user's personal API key:
+        whether it is active, its scope, when it was issued and expires, and
+        until when the key it replaced is still accepted. The key itself is
+        never stored, so it is never returned. An API key may call it, so a
+        script can check its own expiry.
+
+        :return: the status of the key and the HTTP status code
+        :rtype: Tuple(dict, integer)
+        """
+        self._check_enabled()
+        user = self.get_user()
+        now = datetime.now(timezone.utc)
+        expires_at = user.api_key_expires_at()
+        if expires_at is None:
+            return {"active": False}, 200
+        grace_until = user.api_key_grace_until
+        if grace_until is not None and grace_until.tzinfo is None:
+            grace_until = grace_until.replace(tzinfo=timezone.utc)
+        if grace_until is not None and grace_until <= now:
+            grace_until = None
+        issued_at = user.api_key_issued_at
+        if issued_at.tzinfo is None:
+            issued_at = issued_at.replace(tzinfo=timezone.utc)
+        return {
+            "active": expires_at > now,
+            "scope": user.api_key_scope or API_KEY_SCOPE_FULL,
+            "issued_at": issued_at,
+            "expires_at": expires_at,
+            "days_left": user.api_key_days_left(),
+            "grace_until": grace_until,
+        }, 200
 
     @doc(description="Generate a personal API key", tags=["Users"])
     @authenticate(auth_class=Auth())

@@ -3,6 +3,7 @@ Tests for the personal API key lifecycle:
 
 - read-only ("read") vs full scope,
 - the rotation grace window (generate first, redeploy after),
+- the status of the key read back with GET (never the key itself),
 - the expiry notifications (threshold logic, recipients, idempotency).
 """
 
@@ -246,6 +247,117 @@ class TestApiKeyRotationGrace(ApiKeyTestBase):
             INSTANCE_URL, data=json.dumps(self.payload), headers=auth_header(second)
         )
         self.assertEqual(201, response.status_code)
+
+
+class TestApiKeyStatus(ApiKeyTestBase):
+    def status(self, token=None):
+        response = self.client.get(
+            API_KEY_URL, headers=auth_header(token or self.token)
+        )
+        self.assertEqual(200, response.status_code)
+        return response.json
+
+    def backdate(self, **fields):
+        user = self.user()
+        for name, value in fields.items():
+            setattr(user, name, value)
+        db.session.add(user)
+        db.session.commit()
+
+    def test_no_key(self):
+        status = self.status()
+        self.assertFalse(status["active"])
+        self.assertIsNone(status.get("expires_at"))
+
+    def test_active_key_with_its_dates_and_scope(self):
+        minted = self.mint_key()
+        status = self.status()
+        self.assertTrue(status["active"])
+        self.assertEqual(API_KEY_SCOPE_FULL, status["scope"])
+        self.assertEqual(minted["expires_at"], status["expires_at"])
+        issued = datetime.fromisoformat(status["issued_at"])
+        expires = datetime.fromisoformat(status["expires_at"])
+        duration = int(current_app.config["API_KEY_DURATION_DAYS"])
+        self.assertEqual(timedelta(days=duration), expires - issued)
+        self.assertIn(status["days_left"], (duration - 1, duration))
+        self.assertIsNone(status.get("grace_until"))
+
+    def test_the_key_is_never_returned(self):
+        key = self.mint_key()["api_key"]
+        response = self.client.get(API_KEY_URL, headers=auth_header(self.token))
+        self.assertNotIn("api_key", response.json)
+        self.assertNotIn(key, response.get_data(as_text=True))
+
+    def test_read_only_scope(self):
+        self.mint_key(scope=API_KEY_SCOPE_READ)
+        self.assertEqual(API_KEY_SCOPE_READ, self.status()["scope"])
+
+    def test_revoked_key(self):
+        self.mint_key()
+        self.client.delete(API_KEY_URL, headers=auth_header(self.token))
+        self.assertFalse(self.status()["active"])
+
+    def test_expired_key_keeps_its_dates(self):
+        self.mint_key()
+        duration = int(current_app.config["API_KEY_DURATION_DAYS"])
+        self.backdate(
+            api_key_issued_at=datetime.now(timezone.utc) - timedelta(days=duration + 2)
+        )
+        status = self.status()
+        self.assertFalse(status["active"])
+        self.assertIsNotNone(status["expires_at"])
+        self.assertLess(status["days_left"], 0)
+
+    def test_replaced_key_in_its_grace(self):
+        self.mint_key()
+        self.mint_key()
+        grace_until = self.status()["grace_until"]
+        self.assertIsNotNone(grace_until)
+        self.assertGreater(
+            datetime.fromisoformat(grace_until), datetime.now(timezone.utc)
+        )
+
+    def test_no_grace_after_a_revocation(self):
+        self.mint_key()
+        self.client.delete(API_KEY_URL, headers=auth_header(self.token))
+        self.mint_key()
+        self.assertIsNone(self.status().get("grace_until"))
+
+    def test_no_grace_for_an_expired_key(self):
+        self.mint_key()
+        duration = int(current_app.config["API_KEY_DURATION_DAYS"])
+        self.backdate(
+            api_key_issued_at=datetime.now(timezone.utc) - timedelta(days=duration + 2)
+        )
+        self.mint_key()
+        self.assertIsNone(self.status().get("grace_until"))
+
+    def test_grace_is_not_reported_once_over(self):
+        self.mint_key()
+        self.mint_key()
+        self.backdate(
+            api_key_grace_until=datetime.now(timezone.utc) - timedelta(minutes=1)
+        )
+        self.assertIsNone(self.status().get("grace_until"))
+
+    def test_a_key_can_read_its_own_status(self):
+        key = self.mint_key(scope=API_KEY_SCOPE_READ)["api_key"]
+        status = self.status(token=key)
+        self.assertTrue(status["active"])
+        self.assertEqual(API_KEY_SCOPE_READ, status["scope"])
+
+    def test_a_key_still_can_not_revoke_itself(self):
+        key = self.mint_key()["api_key"]
+        response = self.client.delete(API_KEY_URL, headers=auth_header(key))
+        self.assertEqual(403, response.status_code)
+
+    def test_feature_off(self):
+        current_app.config["PERSONAL_TOKEN_ENABLED"] = 0
+        try:
+            response = self.client.get(API_KEY_URL, headers=auth_header(self.token))
+            self.assertEqual(501, response.status_code)
+        finally:
+            current_app.config["PERSONAL_TOKEN_ENABLED"] = 1
 
 
 class TestApiKeyExpiryThresholds(TestCase):

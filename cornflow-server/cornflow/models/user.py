@@ -445,11 +445,18 @@ class UserModel(TraceAttributesModel):
         grace_minutes = int(
             current_app.config.get("API_KEY_ROTATION_GRACE_MINUTES", 0)
         )
+        # Only a key that still works is worth a grace: none when there was no
+        # key (first one, or after a revocation) or when it already expired.
+        previous_expires_at = self.api_key_expires_at()
+        previous_alive = (
+            previous_expires_at is not None
+            and previous_expires_at > datetime.now(timezone.utc)
+        )
         self.api_key_version = previous_version + 1
         self.api_key_issued_at = datetime.now(timezone.utc)
         self.api_key_scope = scope or API_KEY_SCOPE_FULL
         self.api_key_expiry_notified = None
-        if grace_minutes > 0 and self.api_key_issued_at is not None:
+        if grace_minutes > 0 and previous_alive:
             self.api_key_previous_version = previous_version
             self.api_key_grace_until = datetime.now(timezone.utc) + timedelta(
                 minutes=grace_minutes
