@@ -253,7 +253,7 @@ def _setup_environment_variables():
     # Cornflow logging and deployment config
     cornflow_logging = os.getenv("CORNFLOW_LOGGING", "console")
     os.environ["CORNFLOW_LOGGING"] = cornflow_logging
-    open_deployment = os.getenv("OPEN_DEPLOYMENT", 1)
+    open_deployment = os.getenv("OPEN_DEPLOYMENT", 0)
     os.environ["OPEN_DEPLOYMENT"] = str(open_deployment)
     user_access_all_objects = os.getenv("USER_ACCESS_ALL_OBJECTS", USER_ACCESS_ALL_OBJECTS_NO)
     os.environ["USER_ACCESS_ALL_OBJECTS"] = str(user_access_all_objects)
