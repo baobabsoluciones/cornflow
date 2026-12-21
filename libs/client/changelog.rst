@@ -39,7 +39,11 @@ version 1.4.0
         defined, instead of logging in with the credentials of the ``CF_URI`` connection. When a task
         fails, the Airflow utilities send the error state together with the Airflow log, so that the
         execution keeps its error state (cornflow 1.4.0 no longer changes the state when only the log
-        is saved).
+        is saved). The saved log of a failed task also carries the traceback of the error, which
+        Airflow only writes to the log file after the task has finished, and the traceback is saved
+        even when the log file is not found. The log file is located with the
+        ``[logging] log_filename_template`` setting of Airflow, with the default layouts as a fallback,
+        and only its last 100,000 characters are saved.
 
 version 1.3.9
 --------------
