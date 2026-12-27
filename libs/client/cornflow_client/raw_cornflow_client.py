@@ -2,8 +2,9 @@
 
 import logging as log
 import re
+from datetime import datetime
 from functools import wraps
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 import requests
 
@@ -154,6 +155,9 @@ class RawCornFlow(object):
         if query_args is not None:
             url = f"{url}?"
             for key, value in query_args.items():
+                # A literal + in a UTC offset would decode as a space.
+                if isinstance(value, datetime) and value.tzinfo is not None:
+                    value = quote(str(value))
                 url = f"{url}{key}={value}&"
             url = url[:-1]
         return requests.request(
